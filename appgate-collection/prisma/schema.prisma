@@ -1,0 +1,71 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id          String   @id @default(cuid())
+  name        String
+  nsId        String?  @unique
+  sfId        String?  @unique
+  status      String   @default("Current")
+  priority    String   @default("Medium")
+  financeRep  String?
+  csRep       String?
+  totalAr     Float    @default(0)
+  overdueAr   Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  invoices    Invoice[]
+  activities  Activity[]
+  emails      EmailLog[]
+}
+
+model Invoice {
+  id          String   @id @default(cuid())
+  nsId        String?  @unique
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id])
+  invoiceNum  String
+  amount      Float
+  balance     Float
+  dueDate     DateTime
+  status      String   @default("Open")
+  agingDays   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Activity {
+  id          String   @id @default(cuid())
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id])
+  type        String
+  note        String
+  createdBy   String
+  createdAt   DateTime @default(now())
+}
+
+model EmailLog {
+  id          String   @id @default(cuid())
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id])
+  subject     String
+  body        String
+  sentTo      String
+  sentBy      String
+  status      String   @default("Sent")
+  createdAt   DateTime @default(now())
+}
+
+model User {
+  id          String   @id @default(cuid())
+  name        String
+  email       String   @unique
+  role        String   @default("finance_rep")
+  createdAt   DateTime @default(now())
+}
