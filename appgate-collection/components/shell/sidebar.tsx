@@ -69,7 +69,6 @@ export async function Sidebar() {
         <ul className="space-y-0.5">
           {reps.map((r) => {
             const overdue = r.overdueAccounts;
-            const totalActive = overdue; // placeholder for assigned-total later
             return (
               <li key={r.id}>
             <Link
@@ -85,7 +84,6 @@ export async function Sidebar() {
                   {overdue}
                 </span>
               ) : null}
-              <span className="w-6 text-right text-[10px] text-slate-500">{totalActive}</span>
             </Link>
           </li>
             );
