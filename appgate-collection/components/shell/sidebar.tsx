@@ -56,40 +56,36 @@ export async function Sidebar() {
                 <Icon className="h-4 w-4" />
                 {label}
               </Link>
+              {href === "/queue" && reps.length > 0 ? (
+                <ul className="mt-1 ml-4 space-y-0.5 border-l border-white/10 pl-3">
+                  {reps.map((r) => {
+                    const overdue = r.overdueAccounts;
+                    return (
+                      <li key={r.id}>
+                        <Link
+                          href={`/queue?rep=${encodeURIComponent(r.name)}`}
+                          className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] text-slate-400 transition hover:bg-white/5 hover:text-white"
+                        >
+                          <span className="flex h-5 w-5 items-center justify-center rounded-md bg-slate-700 text-[10px] font-semibold text-slate-200">
+                            {initials(r.name)}
+                          </span>
+                          <span className="flex-1 truncate">{r.name.split(" ")[0]}</span>
+                          {overdue > 0 ? (
+                            <span className="rounded-md bg-orange-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              {overdue}
+                            </span>
+                          ) : null}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
             </li>
           ))}
         </ul>
       </nav>
 
-      {/* Finance reps */}
-      <div className="mt-6 flex-1 overflow-y-auto px-3">
-        <div className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-          Finance Reps
-        </div>
-        <ul className="space-y-0.5">
-          {reps.map((r) => {
-            const overdue = r.overdueAccounts;
-            return (
-              <li key={r.id}>
-            <Link
-              href={`/queue?rep=${encodeURIComponent(r.name)}`}
-              className="flex items-center gap-3 rounded-md px-2 py-1.5 text-sm text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-700 text-[10px] font-semibold text-slate-200">
-                {initials(r.name)}
-              </span>
-              <span className="flex-1 truncate">{r.name.split(" ")[0]}</span>
-              {overdue > 0 ? (
-                <span className="rounded-md bg-orange-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                  {overdue}
-                </span>
-              ) : null}
-            </Link>
-          </li>
-            );
-          })}
-        </ul>
-      </div>
 
       {/* Footer / current user */}
       <div className="flex items-center gap-3 border-t border-white/5 px-4 py-3">
