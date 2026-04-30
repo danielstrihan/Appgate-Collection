@@ -20,9 +20,13 @@ model Account {
   overdueAr   Float    @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-  invoices    Invoice[]
-  activities  Activity[]
-  emails      EmailLog[]
+  salesRep         String?
+  einvoicePlatform String?
+  requiresPo       Boolean   @default(false)
+  invoices         Invoice[]
+  activities       Activity[]
+  emails           EmailLog[]
+  contacts         Contact[]
 }
 
 model Invoice {
@@ -35,9 +39,10 @@ model Invoice {
   balance     Float
   dueDate     DateTime
   status      String   @default("Open")
-  agingDays   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  agingDays     Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  einvoiceTask  EinvoiceTask?
 }
 
 model Activity {
@@ -68,4 +73,34 @@ model User {
   email       String   @unique
   role        String   @default("finance_rep")
   createdAt   DateTime @default(now())
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  name      String
+  role      String
+  email     String?
+  phone     String?
+  isPrimary Boolean  @default(false)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([accountId])
+}
+
+model EinvoiceTask {
+  id          String    @id @default(cuid())
+  invoiceId   String    @unique
+  invoice     Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  platform    String
+  poNumber    String?
+  poApproved  Boolean   @default(false)
+  uploadedAt  DateTime?
+  status      String    @default("Pending PO")
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }
