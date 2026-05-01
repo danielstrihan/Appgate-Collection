@@ -1,12 +1,20 @@
 "use client";
 import { useMemo, useState } from "react";
 
+type BucketInvoice = {
+  invoiceId: string;
+  accountName: string;
+  amount: number;
+  weight: number;
+  status: string;
+};
+
 type Bucket = {
   weekLabel: string;
   best: number;
   likely: number;
   worst: number;
-  invoices: { length: number };
+  invoices: BucketInvoice[];
 };
 
 const fmt = (n: number) =>
@@ -34,6 +42,8 @@ export default function WeeklyChart({
   max: number;
 }) {
   const [showRange, setShowRange] = useState(true);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const selectedBucket = selectedIdx !== null ? buckets[selectedIdx] : null;
 
   const { avgLikely, gridLines, scaleMax } = useMemo(() => {
     const nonZero = buckets.filter((b) => b.likely > 0);
@@ -137,10 +147,12 @@ export default function WeeklyChart({
               const hWorst = (b.worst / scaleMax) * 100;
               const empty = b.best === 0 && b.likely === 0 && b.worst === 0;
               return (
-                <div
-                  key={i}
-                  className="group relative flex h-full flex-1 flex-col items-center"
-                >
+                <button
+              key={i}
+              type="button"
+              onClick={() => setSelectedIdx(selectedIdx === i ? null : i)}
+              className={`group relative flex h-full flex-1 flex-col items-center cursor-pointer focus:outline-none ${selectedIdx === i ? "ring-2 ring-indigo-400 rounded-md" : ""}`}
+            >
                   <div className="relative h-full w-full">
                     {empty ? (
                       <div className="absolute inset-x-0 bottom-0 flex h-4 items-center justify-center text-[11px] text-slate-300">
@@ -190,7 +202,7 @@ export default function WeeklyChart({
                     <div className="flex justify-between"><span className="text-rose-700">Worst</span><span className="font-medium">{fmt(b.worst)}</span></div>
                     <div className="mt-1 text-[10px] text-slate-400">{b.invoices.length} invoices</div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -207,6 +219,55 @@ export default function WeeklyChart({
           ))}
         </div>
       </div>
+
+      {selectedBucket ? (
+        <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <div className="text-xs uppercase tracking-wide text-slate-500">Breakdown for</div>
+              <div className="text-base font-semibold text-slate-900">{selectedBucket.weekLabel}</div>
+            </div>
+            <div className="flex items-center gap-4 text-xs">
+              <span className="text-emerald-700">Best <span className="font-semibold">{fmt(selectedBucket.best)}</span></span>
+              <span className="text-indigo-700">Likely <span className="font-semibold">{fmt(selectedBucket.likely)}</span></span>
+              <span className="text-rose-700">Worst <span className="font-semibold">{fmt(selectedBucket.worst)}</span></span>
+              <button type="button" onClick={() => setSelectedIdx(null)} className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-slate-600 hover:bg-slate-100">Close</button>
+            </div>
+          </div>
+          {selectedBucket.invoices.length === 0 ? (
+            <div className="py-6 text-center text-slate-500">No invoices land in this week.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-wide text-slate-500">
+                    <th className="py-2 pr-3 font-medium">Customer</th>
+                    <th className="py-2 pr-3 font-medium">Invoice</th>
+                    <th className="py-2 pr-3 font-medium">Status</th>
+                    <th className="py-2 pr-3 text-right font-medium">Amount</th>
+                    <th className="py-2 pr-3 text-right font-medium">Likelihood</th>
+                    <th className="py-2 text-right font-medium">Expected</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {[...selectedBucket.invoices].sort((a, b) => b.amount * b.weight - a.amount * a.weight).map((inv) => (
+                    <tr key={inv.invoiceId} className="text-slate-700">
+                      <td className="py-2 pr-3 font-medium text-slate-900">{inv.accountName}</td>
+                      <td className="py-2 pr-3 font-mono text-xs text-slate-600">{inv.invoiceId}</td>
+                      <td className="py-2 pr-3 text-xs">{inv.status}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{fmt(inv.amount)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums text-slate-500">{Math.round(inv.weight * 100)}%</td>
+                      <td className="py-2 text-right tabular-nums font-medium text-indigo-700">{fmt(inv.amount * inv.weight)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mt-4 text-center text-xs text-slate-400">Click any bar to see the invoices contributing to that week.</div>
+      )}
     </div>
   );
 }
