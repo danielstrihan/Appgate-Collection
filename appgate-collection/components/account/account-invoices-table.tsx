@@ -2,20 +2,23 @@
 
 import { Badge } from "@/components/ui/badge";
 import { SortHeader, useSortableRows, type SortableColumn } from "@/components/ui/sortable";
+import { ExportExcelButton } from "@/components/ui/export-excel-button";
 
 export type AccountInvoiceRow = {
   id: string;
   invoiceNum: string;
   dueDate: string; // ISO yyyy-mm-dd
-  amount: number;
+  amount: number;        // legacy USD amount (kept for sort)
+  amountLocal: number | null;
+  amountUsd: number | null;
+  currency: string;
   balance: number;
   status: string;
   daysOverdue: number;
 };
 
-function fmt(n: number) {
-  return n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-}
+import { formatMoney, formatUsd, isForeign } from "@/lib/money";
+import type { Currency } from "@/lib/money";
 
 const STATUS_RANK: Record<string, number> = {
   Overdue: 0,
@@ -39,6 +42,20 @@ export function AccountInvoicesTable({ rows }: { rows: AccountInvoiceRow[] }) {
   const { sorted, sortKey, sortDir, toggleSort } = useSortableRows(rows, columns, "daysOverdue", "desc");
 
   return (
+    <>
+    <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100">
+      <span className="text-xs uppercase tracking-wide text-slate-500">{sorted.length} invoice(s)</span>
+      <ExportExcelButton filename="account-invoices" sheetName="Invoices" rows={sorted} columns={[
+        { header: "Invoice", key: "invoiceNum", width: 16 },
+        { header: "Due", key: "dueDate", width: 14 },
+        { header: "Currency", key: "currency", width: 10 },
+        { header: "Amount (local)", key: "amountLocal", numFmt: "#,##0", width: 16 },
+        { header: "Amount (USD)", key: "amountUsd", numFmt: "$#,##0", width: 16 },
+        { header: "Balance", key: "balance", numFmt: "#,##0", width: 14 },
+        { header: "Status", key: "status", width: 14 },
+        { header: "Days overdue", key: "daysOverdue", width: 14 },
+      ]} />
+    </div>
     <table className="w-full text-sm">
       <thead className="bg-slate-50 text-left">
         <tr>
@@ -58,8 +75,18 @@ export function AccountInvoicesTable({ rows }: { rows: AccountInvoiceRow[] }) {
             <tr key={inv.id} className="hover:bg-slate-50">
               <td className="px-4 py-3 font-medium text-slate-900">{inv.invoiceNum}</td>
               <td className="px-4 py-3 text-slate-600">{inv.dueDate}</td>
-              <td className="px-4 py-3 text-right text-slate-700">{fmt(inv.amount)}</td>
-              <td className="px-4 py-3 text-right font-semibold text-slate-900">{fmt(inv.balance)}</td>
+              <td className="px-4 py-3 text-right">
+              <div className="font-medium text-slate-900">{formatMoney(inv.amountLocal ?? inv.amount, (inv.currency || "USD") as Currency)}</div>
+              {isForeign(inv.currency) && (
+                <div className="text-xs text-slate-500">{formatUsd(inv.amountUsd ?? inv.amount)} USD</div>
+              )}
+            </td>
+              <td className="px-4 py-3 text-right">
+                  <div className="font-semibold text-slate-900">{formatMoney(inv.balance, (inv.currency || "USD") as Currency)}</div>
+                  {isForeign(inv.currency) && (
+                    <div className="text-xs text-slate-500">{formatUsd((inv.amountUsd ?? inv.amount) * (inv.balance / ((inv.amountLocal ?? inv.amount) || 1)))} USD</div>
+                  )}
+                </td>
               <td className="px-4 py-3">
                 <Badge variant={inv.status === "Paid" ? "success" : inv.daysOverdue > 0 ? "danger" : "info"}>{inv.status}</Badge>
               </td>
@@ -69,5 +96,6 @@ export function AccountInvoicesTable({ rows }: { rows: AccountInvoiceRow[] }) {
         )}
       </tbody>
     </table>
+    </>
   );
 }

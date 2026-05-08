@@ -16,10 +16,13 @@ const SAMPLE_PROMISES: Omit<PromiseRow, "accountId" | "accountName">[] = [
 ];
 
 export default async function PromisesPage() {
-  const accounts = await prisma.account.findMany({ orderBy: { overdueAr: "desc" }, take: 10 });
+  const accounts = await prisma.account.findMany({ orderBy: { overdueAr: "desc" }, take: 10, include: { billingEntity: true } });
   const rows: PromiseRow[] = SAMPLE_PROMISES.map((p, i) => {
     const a = accounts[i % accounts.length];
-    return { ...p, accountId: a?.id ?? "", accountName: a?.name ?? "Unknown" };
+    const cur = a?.billingEntity?.baseCurrency ?? "USD";
+    const fx = (a as any)?.billingEntity?.usdToBase ?? null;
+    const amountLocal = cur !== "USD" && typeof fx === "number" && fx > 0 ? Math.round(p.amount * fx) : null;
+    return { ...p, accountId: a?.id ?? "", accountName: a?.name ?? "Unknown", entityName: a?.billingEntity?.name ?? null, currency: cur, amountLocal };
   });
 
   const totalCommitted = rows.reduce((s, r) => s + r.amount, 0);

@@ -11,6 +11,8 @@ export async function sendReminderAction(formData: FormData) {
   const sentTo = String(formData.get("sentTo") || "");
   const stage = String(formData.get("stage") || "");
   const sentBy = String(formData.get("sentBy") || "Brooke Patel");
+  const templateKey = String(formData.get("templateKey") || "");
+  const invoiceNos = String(formData.get("invoiceNos") || "");
 
   if (!accountId || !subject || !body) {
     throw new Error("Missing required fields");
@@ -24,6 +26,8 @@ export async function sendReminderAction(formData: FormData) {
       sentTo,
       sentBy,
       status: "Sent",
+      stageKey: templateKey || null,
+      invoiceNo: invoiceNos || null,
     },
   });
 

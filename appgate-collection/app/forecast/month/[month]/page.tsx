@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Info } from "lucide-react";
 import { PageHeader } from "@/components/shell/page-header";
+import { BackLink } from "@/components/ui/back-link";
 import { getOpenInvoicesForForecast } from "@/lib/queries/forecast";
 import { forecastInflows, expectedSlipDays, collectionWeights } from "@/lib/forecast";
 
@@ -31,6 +32,7 @@ export default async function MonthDetailPage({ params }: { params: Promise<{ mo
   if (monthBuckets.length === 0) {
     return (
       <div>
+        <BackLink fallbackHref="/forecast" />
         <PageHeader title={`Forecast \u2014 ${monthLabel}`} subtitle="No weekly buckets fall in this month within the 13-week horizon." />
         <div className="p-8">
           <Link href="/forecast" className="inline-flex items-center gap-1 text-sm text-sky-700 hover:underline">

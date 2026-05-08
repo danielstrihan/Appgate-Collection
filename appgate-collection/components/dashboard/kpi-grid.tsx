@@ -17,21 +17,21 @@ export function KpiGrid({ kpis }: { kpis: KpiSummary }) {
         value={formatCurrency(kpis.overdueAr)}
         accent="danger"
         icon={AlertTriangle}
-        href="/accounts?aging=1-30"
+        href="/accounts?aging=overdue"
       />
       <KpiCard
         title="Overdue %"
         value={formatPercent(kpis.overduePercent)}
         accent={kpis.overduePercent > 25 ? "danger" : kpis.overduePercent > 10 ? "warning" : "success"}
         icon={Percent}
-        href="/dunning"
+        href="/accounts?aging=overdue"
       />
       <KpiCard
         title="Invoices 31+ Days"
         value={kpis.invoices31Plus.toLocaleString()}
         accent="warning"
         icon={FileWarning}
-        href="/accounts?aging=31-60"
+        href="/accounts?aging=31plus"
       />
       <KpiCard
         title="Unapplied Payments"

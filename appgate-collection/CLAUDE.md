@@ -17,6 +17,8 @@ collectors a single workspace to action everything without switching screens.
 - Charts: Recharts
 - Auth: NextAuth
 - Icons: Lucide React
+gh codespace ports visibility 3000:public --codespace $CODESPACE_NAME 2>&1 ; echo '---' ; gh codespace ports --codespace $CODESPACE_NAME 2>&1
+node -e "const fs=require('fs');const f='components/forecast/WeeklyChart.tsx';let s=fs.readFileSync(f,'utf8');fs.writeFileSync(f+'.bak',s);s=s.replace('bg-gradient-to-t from-indigo-500 to-indigo-400 ring-1 ring-inset ring-indigo-600/30 transition-colors group-hover:from-indigo-600 group-hover:to-indigo-500','bg-gradient-to-t from-violet-400 to-violet-300 ring-1 ring-inset ring-violet-500/30 transition-colors group-hover:from-violet-500 group-hover:to-violet-400');fs.writeFileSync(f,s);console.log('done, length',s.length);"
 
 ## Integrations
 - NetSuite REST API — invoices, payments, AR balances (source of truth)

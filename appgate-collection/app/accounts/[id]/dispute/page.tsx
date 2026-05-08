@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { PageHeader } from "@/components/shell/page-header";
+import { BackLink } from "@/components/ui/back-link";
 import { AccountActionNav } from "@/components/account/account-action-nav";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +13,7 @@ export default async function DisputePage({ params }: { params: Promise<{ id: st
   if (!account) notFound();
   return (
     <div>
+      <BackLink fallbackHref={`/accounts/${id}`} />
       <PageHeader
         title={`Open dispute — ${account.name}`}
         subtitle="Pause dunning while finance investigates."

@@ -3,8 +3,12 @@ import type { AccountStatus, Priority, AgingBucket } from "@/lib/types";
 import { bucketForDays } from "@/lib/aging";
 
 export interface QueueRow {
+  currency: string;
+  overdueArLocal: number | null;
   id: string;
   name: string;
+  entityCode: string | null;
+  entityName: string | null;
   status: AccountStatus;
   priority: Priority;
   financeRep: string | null;
@@ -38,6 +42,7 @@ export async function getQueue(opts: { rep?: string; limit?: number } = {}): Pro
       ...(rep ? { financeRep: rep } : {}),
     },
     include: {
+      billingEntity: true,
       invoices: {
         where: { status: { not: "Paid" } },
         orderBy: { dueDate: "asc" },
@@ -63,9 +68,27 @@ export async function getQueue(opts: { rep?: string; limit?: number } = {}): Pro
     const riskScore = Math.round(pWeight + ageScore + balanceScore);
 
     const pendingPoCount = a.requiresPo ? a.invoices.filter((inv) => inv.einvoiceTask && !inv.einvoiceTask.poNumber).length : 0;
+    const currency = a.billingEntity?.baseCurrency ?? "USD";
+    const overdueArLocal = currency === "USD"
+      ? null
+      : a.invoices.reduce((sum, inv) => {
+          if (inv.status === "Paid") return sum;
+          const due = inv.dueDate ? new Date(inv.dueDate) : null;
+          const isOverdue = due ? due.getTime() < Date.now() : false;
+          if (!isOverdue) return sum;
+          const amt = Number(inv.amount ?? 0);
+          const bal = Number(inv.balance ?? 0);
+          const amtLocal = Number(inv.amountLocal ?? 0);
+          if (amt <= 0) return sum + amtLocal;
+          return sum + amtLocal * (bal / amt);
+        }, 0);
     return {
       id: a.id,
       name: a.name,
+      currency,
+      overdueArLocal,
+      entityCode: a.billingEntity?.code ?? null,
+      entityName: a.billingEntity?.name ?? null,
       status: a.status as AccountStatus,
       priority: (a.priority as Priority) ?? "Medium",
       financeRep: a.financeRep,

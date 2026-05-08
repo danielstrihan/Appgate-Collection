@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { PageHeader } from "@/components/shell/page-header";
+import { BackLink } from "@/components/ui/back-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +18,7 @@ export default async function EmailDetailPage({ params }: { params: Promise<{ id
   const variant = direction === "Outbound" ? "info" : "success";
   return (
     <div>
+      <BackLink fallbackHref="/email-log" />
       <PageHeader
         title={email.subject || "(no subject)"}
         subtitle={`${direction} · ${new Date(email.createdAt).toLocaleString()}`}

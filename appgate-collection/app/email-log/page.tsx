@@ -1,15 +1,37 @@
 import { PageHeader } from "@/components/shell/page-header";
 import { EmailLogTable, type EmailLogRow } from "@/components/email-log/email-log-table";
+import { prisma } from "@/lib/db";
 
-const rows: EmailLogRow[] = [
-  { id: 1, sentAt: "Today 09:14", sentSort: 4, subject: "Reminder \u2014 Invoice INV-1042 (30d overdue)", to: "ap@northwind.io", account: "Northwind Logistics", kind: "Reminder", status: "Sent" },
-  { id: 2, sentAt: "Today 08:02", sentSort: 4, subject: "Statement of Account \u2014 March", to: "finance@atlas.com", account: "Atlas Freight", kind: "Statement", status: "Sent" },
-  { id: 3, sentAt: "Yesterday 17:30", sentSort: 3, subject: "Re: Invoice dispute INV-998", to: "billing@helios.co", account: "Helios Manufacturing", kind: "Reply", status: "Received" },
-  { id: 4, sentAt: "Yesterday 14:12", sentSort: 3, subject: "Final Notice \u2014 INV-877", to: "cfo@stellarfoods.com", account: "Stellar Foods Co", kind: "Reminder", status: "Sent" },
-  { id: 5, sentAt: "2d ago", sentSort: 2, subject: "Promise to pay confirmation", to: "ap@bluepeak.health", account: "BluePeak Health", kind: "Note", status: "Sent" },
-];
+function relativeOrDate(d: Date): string {
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const diffMin = Math.floor(diffMs / 60000);
+  if (diffMin < 60) return diffMin <= 1 ? "Just now" : `${diffMin} min ago`;
+  const diffH = Math.floor(diffMin / 60);
+  if (now.toDateString() === d.toDateString()) return `Today ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  const yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1);
+  if (yesterday.toDateString() === d.toDateString()) return `Yesterday ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  if (diffH < 24 * 7) return `${Math.floor(diffH / 24)}d ago`;
+  return d.toLocaleDateString();
+}
 
-export default function Page() {
+export default async function Page() {
+  const emails = await prisma.emailLog.findMany({
+    include: { account: { include: { billingEntity: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+  });
+  const rows: EmailLogRow[] = emails.map((e) => ({
+    id: e.id,
+    sentAt: relativeOrDate(e.createdAt),
+    sentSort: e.createdAt.getTime(),
+    subject: e.subject,
+    to: e.sentTo,
+    account: e.account?.name ?? "\u2014",
+    entityName: e.account?.billingEntity?.name ?? null,
+    kind: e.stageKey ? prettyStage(e.stageKey) : "Reminder",
+    status: e.status,
+  }));
   return (
     <div>
       <PageHeader title="Email Log" subtitle="All reminders, statements, and customer correspondence" />
@@ -18,4 +40,20 @@ export default function Page() {
       </div>
     </div>
   );
+}
+
+function prettyStage(key: string): string {
+  const m: Record<string, string> = {
+    "reminder-1": "Reminder 1",
+    "reminder-2": "Reminder 2",
+    "reminder-3": "Reminder 3",
+    "reminder-4": "Reminder 4",
+    "reminder-5": "Reminder 5",
+    "final-notice": "Final Notice",
+    "formal-escalation": "Formal Escalation",
+    "legal-demand": "Legal Demand",
+    "termination": "Termination",
+    "write-off-review": "Write-Off Review",
+  };
+  return m[key] ?? key;
 }

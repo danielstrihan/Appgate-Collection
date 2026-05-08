@@ -1,4 +1,5 @@
 import { PageHeader, todayLabel } from '@/components/shell/page-header';
+import { BackLink } from "@/components/ui/back-link";
 import { prisma } from '@/lib/db';
 import { suggestStage, DUNNING_STAGES, phaseColor } from '@/lib/dunning';
 import Link from 'next/link';
@@ -44,6 +45,7 @@ export default async function ReminderPage({ params }: { params: Promise<{ id: s
   return (
     <div className="p-8">
         <Link href={`/accounts/${account.id}`} className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-700"><ChevronLeft className="h-3.5 w-3.5" />Back to account</Link>
+        <BackLink fallbackHref={`/accounts/${id}`} />
         <PageHeader title={`Send reminder — ${account.name}`} subtitle={todayLabel()} />
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">

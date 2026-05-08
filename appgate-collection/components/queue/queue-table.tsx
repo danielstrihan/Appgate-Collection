@@ -14,8 +14,23 @@ import { Card, CardContent } from "@/components/ui/card";
 import { formatCurrency, BUCKET_COLORS } from "@/lib/aging";
 import type { AccountStatus, Priority } from "@/lib/types";
 import type { QueueRow } from "@/lib/queries/queue";
+
+function fmtLocal(amount: number, currency: string) {
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      currencyDisplay: "code",
+      maximumFractionDigits: 0,
+    }).format(amount);
+  } catch {
+    return currency + " " + Math.round(amount).toLocaleString();
+  }
+}
+
 import { QueueActions } from "./queue-actions";
 import { SortHeader, useSortableRows, type SortableColumn } from "@/components/ui/sortable";
+import { ExportExcelButton } from "@/components/ui/export-excel-button";
 
 function statusVariant(s: AccountStatus) {
   switch (s) {
@@ -86,6 +101,7 @@ type Key =
 const columns: SortableColumn<QueueRow, Key>[] = [
   { key: "riskScore", defaultDir: "desc", getValue: (r) => r.riskScore ?? 0 },
   { key: "name", defaultDir: "asc", getValue: (r) => r.name?.toLowerCase() ?? "" },
+  { key: "entityCode", defaultDir: "asc", getValue: (r) => r.entityCode ?? "\uffff" },
   { key: "oldestDays", defaultDir: "desc", getValue: (r) => r.oldestDays ?? 0 },
   { key: "openInvoices", defaultDir: "desc", getValue: (r) => r.openInvoices ?? 0 },
   { key: "overdueAr", defaultDir: "desc", getValue: (r) => r.overdueAr ?? 0 },
@@ -99,13 +115,32 @@ export function QueueTable({ rows }: { rows: QueueRow[] }) {
 
   return (
     <Card>
+      <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100">
+        <span className="text-xs uppercase tracking-wide text-slate-500">{sorted.length} account(s)</span>
+        <ExportExcelButton filename="work-queue" sheetName="Work Queue" rows={sorted} columns={[
+          { header: "Risk", key: "riskScore", width: 8 },
+          { header: "Account", key: "name", width: 28 },
+          { header: "Entity", key: "entityName", width: 24 },
+          { header: "Aging (days)", key: "oldestDays", width: 12 },
+          { header: "Bucket", key: "oldestBucket", width: 12 },
+          { header: "Open invoices", key: "openInvoices", width: 14 },
+          { header: "Overdue (USD)", key: "overdueAr", numFmt: "$#,##0", width: 16 },
+          { header: "Currency", key: "currency", width: 10 },
+          { header: "Overdue (local)", key: "overdueArLocal", numFmt: "#,##0", width: 16 },
+          { header: "Status", key: "status", width: 16 },
+          { header: "Priority", key: "priority", width: 12 },
+          { header: "Finance Rep", key: "financeRep", width: 18 },
+          { header: "E-invoice platform", key: "einvoicePlatform", width: 16 },
+        ]} />
+      </div>
       <CardContent className="p-0">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead><SortHeader label="Risk" sortKey="riskScore" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
               <TableHead><SortHeader label="Account" sortKey="name" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
-              <TableHead><SortHeader label="Aging" sortKey="oldestDays" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
+              <TableHead><SortHeader label="Entity" sortKey="entityCode" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
+          <TableHead><SortHeader label="Aging" sortKey="oldestDays" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
               <TableHead className="text-right"><SortHeader label="Open Inv." sortKey="openInvoices" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} align="right" /></TableHead>
               <TableHead className="text-right"><SortHeader label="Overdue" sortKey="overdueAr" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} align="right" /></TableHead>
               <TableHead><SortHeader label="Status" sortKey="status" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
@@ -117,7 +152,7 @@ export function QueueTable({ rows }: { rows: QueueRow[] }) {
           <TableBody>
             {sorted.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} className="py-12 text-center text-sm text-slate-400">
+                <TableCell colSpan={10} className="py-12 text-center text-sm text-slate-400">
                   Nothing in your queue. Nice work \ud83c\udf89
                 </TableCell>
               </TableRow>
@@ -138,6 +173,13 @@ export function QueueTable({ rows }: { rows: QueueRow[] }) {
                       </div>
                     ) : null}
                   </TableCell>
+              <TableCell>
+                {r.entityName ? (
+                  <span className="text-slate-700" title={r.entityCode ?? ""}>{r.entityName}</span>
+                ) : (
+                  <span className="text-slate-400 text-xs italic">—</span>
+                )}
+              </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <span className={`h-2 w-2 rounded-full ${BUCKET_COLORS[r.oldestBucket] ?? "bg-slate-300"}`} />
@@ -146,7 +188,12 @@ export function QueueTable({ rows }: { rows: QueueRow[] }) {
                     </div>
                   </TableCell>
                   <TableCell className="text-right text-slate-600">{r.openInvoices}</TableCell>
-                  <TableCell className="text-right font-semibold text-red-600">{formatCurrency(r.overdueAr)}</TableCell>
+                  <TableCell className="text-right font-semibold text-red-600">
+                    <div>{formatCurrency(r.overdueAr)}</div>
+                    {r.currency !== "USD" && r.overdueArLocal != null ? (
+                      <div className="text-red-400 text-[10px] font-normal">{fmtLocal(r.overdueArLocal, r.currency)}</div>
+                    ) : null}
+                  </TableCell>
                   <TableCell><Badge variant={statusVariant(r.status)}>{r.status}</Badge></TableCell>
                   <TableCell><Badge variant={priorityVariant(r.priority)}>{r.priority}</Badge></TableCell>
                   <TableCell className="text-slate-600">{r.financeRep ?? <span className="text-slate-400">Unassigned</span>}</TableCell>

@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "@/components/ui/table";
 import { useSortableRows, SortHeader, type SortableColumn } from "@/components/ui/sortable";
+import { ExportExcelButton } from "@/components/ui/export-excel-button";
 
 export type PromiseRow = {
   id: string;
@@ -17,14 +18,18 @@ export type PromiseRow = {
   status: "Active" | "At Risk" | "Broken" | "Kept";
   owner: string;
   pauseDunning: boolean;
+  entityName: string | null;
+  currency: string;
+  amountLocal: number | null;
 };
 
 const STATUS_RANK: Record<PromiseRow["status"], number> = { "At Risk": 0, Broken: 1, Active: 2, Kept: 3 };
 
-type Key = "accountName" | "amount" | "promiseDate" | "method" | "status" | "owner";
+type Key = "accountName" | "entityName" | "amount" | "promiseDate" | "method" | "status" | "owner";
 
 const columns: SortableColumn<PromiseRow, Key>[] = [
   { key: "accountName", defaultDir: "asc", getValue: (r) => r.accountName.toLowerCase() },
+  { key: "entityName", defaultDir: "asc", getValue: (r) => (r.entityName ?? "\uffff").toLowerCase() },
   { key: "amount", defaultDir: "desc", getValue: (r) => r.amount },
   { key: "promiseDate", defaultDir: "asc", getValue: (r) => r.promiseDateSort },
   { key: "method", defaultDir: "asc", getValue: (r) => r.method.toLowerCase() },
@@ -33,16 +38,33 @@ const columns: SortableColumn<PromiseRow, Key>[] = [
 ];
 
 function fmt(n: number) { return `$${n.toLocaleString("en-US", { maximumFractionDigits: 0 })}`; }
+function fmtLocal(n: number, currency: string) { try { return new Intl.NumberFormat(undefined, { style: "currency", currency, currencyDisplay: "code", maximumFractionDigits: 0 }).format(n); } catch { return `${currency} ${n.toLocaleString()}`; } }
 
 export function PromisesTable({ rows }: { rows: PromiseRow[] }) {
   const { sorted, sortKey, sortDir, toggleSort } = useSortableRows(rows, columns, "promiseDate", "asc");
   return (
     <Card>
+      <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100">
+        <span className="text-xs uppercase tracking-wide text-slate-500">{sorted.length} promise(s)</span>
+        <ExportExcelButton filename="promises" sheetName="Promises" rows={sorted} columns={[
+          { header: "Account", key: "accountName", width: 28 },
+          { header: "Entity", key: "entityName", width: 24 },
+          { header: "Amount (USD)", key: "amount", numFmt: "$#,##0", width: 14 },
+          { header: "Currency", key: "currency", width: 10 },
+          { header: "Local amount", key: "amountLocal", numFmt: "#,##0", width: 14 },
+          { header: "Promise date", key: "promiseDateIso", width: 14 },
+          { header: "Method", key: "method", width: 14 },
+          { header: "Status", key: "status", width: 12 },
+          { header: "Owner", key: "owner", width: 18 },
+          { header: "Pause dunning", key: "pauseDunning", get: (r:any) => r.pauseDunning ? "Yes" : "No", width: 14 },
+        ]} />
+      </div>
       <CardContent className="p-0">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead><SortHeader label="Account" sortKey="accountName" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
+              <TableHead><SortHeader label="Entity" sortKey="entityName" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
               <TableHead><SortHeader label="Amount" sortKey="amount" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} align="right" /></TableHead>
               <TableHead><SortHeader label="Promise date" sortKey="promiseDate" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
               <TableHead><SortHeader label="Method" sortKey="method" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
@@ -57,7 +79,8 @@ export function PromisesTable({ rows }: { rows: PromiseRow[] }) {
                 <TableCell className="font-medium">
                   <Link href={`/accounts/${r.accountId}`} className="text-slate-900 hover:text-sky-700 hover:underline">{r.accountName}</Link>
                 </TableCell>
-                <TableCell className="text-right tabular-nums font-semibold text-slate-900">{fmt(r.amount)}</TableCell>
+                <TableCell className="text-slate-700">{r.entityName ?? <span className="italic text-slate-400">—</span>}</TableCell>
+                <TableCell className="text-right tabular-nums font-semibold text-slate-900"><div>{fmt(r.amount)}</div>{r.currency !== "USD" && r.amountLocal != null ? (<div className="text-[10px] font-normal text-slate-500">{fmtLocal(r.amountLocal, r.currency)}</div>) : null}</TableCell>
                 <TableCell className="text-slate-700">{r.promiseDateIso}</TableCell>
                 <TableCell className="text-slate-700">{r.method}</TableCell>
                 <TableCell>

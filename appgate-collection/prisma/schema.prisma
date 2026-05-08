@@ -23,6 +23,8 @@ model Account {
   salesRep         String?
   einvoicePlatform String?
   requiresPo       Boolean   @default(false)
+  billingEntityId String?
+  billingEntity   BillingEntity? @relation(fields: [billingEntityId], references: [id])
   invoices         Invoice[]
   activities       Activity[]
   emails           EmailLog[]
@@ -37,6 +39,10 @@ model Invoice {
   invoiceNum  String
   amount      Float
   balance     Float
+  currency     Currency  @default(USD)
+  amountLocal  Float?
+  fxRateToUsd  Float?
+  amountUsd    Float?
   dueDate     DateTime
   status      String   @default("Open")
   agingDays     Int           @default(0)
@@ -64,6 +70,8 @@ model EmailLog {
   sentTo      String
   sentBy      String
   status      String   @default("Sent")
+  stageKey  String?
+  invoiceNo String?
   createdAt   DateTime @default(now())
 }
 
@@ -104,3 +112,24 @@ model EinvoiceTask {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 }
+
+enum Currency {
+  USD
+  GBP
+  JPY
+  BRL
+  COP
+  SEK
+}
+
+model BillingEntity {
+  id            String    @id @default(cuid())
+  name          String
+  code          String    @unique
+  country       String
+  baseCurrency  Currency
+  customers     Account[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+

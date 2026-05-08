@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { ExportExcelButton } from "@/components/ui/export-excel-button";
 
 type BucketInvoice = {
   invoiceId: string;
@@ -43,6 +44,8 @@ export default function WeeklyChart({
 }) {
   const [showRange, setShowRange] = useState(true);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [scenario, setScenario] = useState<"best" | "likely" | "worst">("likely");
+  const getInvW = (inv: any): number => { const w = inv["weight"] as number; if (scenario === "best")  return (inv.weightBest  ?? w); if (scenario === "worst") return (inv.weightWorst ?? w); return w; };
   const selectedBucket = selectedIdx !== null ? buckets[selectedIdx] : null;
 
   const { avgLikely, gridLines, scaleMax } = useMemo(() => {
@@ -79,20 +82,76 @@ export default function WeeklyChart({
             />
             Show range
           </label>
-          <div className="hidden md:flex items-center gap-3 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" />
-              Likely
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3 bg-emerald-500" />
-              Best
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3 bg-rose-500" />
-              Worst
-            </span>
-          </div>
+          <ExportExcelButton
+            filename="forecast-13w"
+            sheets={[
+              {
+                name: "Weekly summary",
+                columns: [
+                  { header: "Week", key: "weekLabel", width: 16 },
+                  { header: "Best (USD)", key: "best", numFmt: "$#,##0", width: 14 },
+                  { header: "Likely (USD)", key: "likely", numFmt: "$#,##0", width: 14 },
+                  { header: "Worst (USD)", key: "worst", numFmt: "$#,##0", width: 14 },
+                  { header: "Invoice count", key: "count", get: (b: any) => b.invoices.length, width: 14 },
+                ],
+                rows: buckets.map((b) => ({
+                  ...b,
+                  weekNumber: b.weekNumber,
+                  weekStartIso: b.weekStart.toISOString().slice(0, 10),
+                  weekEndIso: b.weekEnd.toISOString().slice(0, 10),
+                })),
+              },
+              {
+                name: "Invoice detail",
+                columns: [
+                  { header: "Week #", key: "weekNumber", width: 8 },
+                  { header: "Week start", key: "weekStartIso", width: 12 },
+                  { header: "Week end", key: "weekEndIso", width: 12 },
+                  { header: "Customer", key: "accountName", width: 28 },
+                  { header: "Invoice", key: "invoiceId", width: 16 },
+                  { header: "Status", key: "status", width: 16 },
+                  { header: "Amount (USD)", key: "amount", numFmt: "$#,##0", width: 14 },
+                  { header: "Likelihood", key: "weight", numFmt: "0%", width: 12 },
+                  { header: "Expected (USD)", key: "expected", numFmt: "$#,##0", width: 16 },
+                ],
+                rows: buckets.flatMap((b) => b.invoices.map((inv) => ({
+                  weekNumber: b.weekNumber,
+                  weekStartIso: b.weekStart.toISOString().slice(0, 10),
+                  weekEndIso: b.weekEnd.toISOString().slice(0, 10),
+                  accountName: inv.accountName,
+                  entityName: inv.entityName,
+                  invoiceId: inv.invoiceId,
+                  status: inv.status,
+                  amount: inv.amount,
+                  amountLocal: inv.amountLocal,
+                  currency: inv.currency,
+                  weight: getInvW(inv),
+                  expected: inv.amount * getInvW(inv),
+                }))),
+              },
+            ]}
+          />
+        <div className="hidden md:flex items-center gap-1.5 text-xs">
+          {([
+            { k: "best",   label: "Best",   dot: "bg-emerald-500", ring: "ring-emerald-500", txt: "text-emerald-700" },
+            { k: "likely", label: "Likely", dot: "bg-sky-500",     ring: "ring-sky-500",     txt: "text-sky-700" },
+            { k: "worst",  label: "Worst",  dot: "bg-amber-500",   ring: "ring-amber-500",   txt: "text-amber-700" },
+          ] as const).map((c) => {
+            const active = scenario === c.k;
+            return (
+              <button
+                key={c.k}
+                type="button"
+                onClick={() => setScenario(c.k)}
+                aria-pressed={active}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 transition ${active ? `bg-white ring-2 ${c.ring} ${c.txt} font-medium` : "text-slate-500 hover:text-slate-800"}`}
+              >
+                <span className={`h-2 w-2 rounded-full ${c.dot}`} />
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
         </div>
       </div>
 
@@ -129,10 +188,10 @@ export default function WeeklyChart({
             })}
             {avgLikely > 0 && (
               <div
-                className="absolute left-0 right-0 border-t border-indigo-300"
+                className="absolute left-0 right-0 border-t border-slate-300"
                 style={{ bottom: avgPct + "%" }}
               >
-                <span className="absolute -top-3.5 right-1 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                <span className="absolute -top-3.5 right-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-900">
                   avg {fmtCompact(avgLikely)}
                 </span>
               </div>
@@ -142,7 +201,8 @@ export default function WeeklyChart({
           {/* bars */}
           <div className="relative flex h-full items-end gap-2 px-1">
             {buckets.map((b, i) => {
-              const hLikely = (b.likely / scaleMax) * 100;
+              const hSel = (b[scenario] / scaleMax) * 100;
+          const hLikely = (b.likely / scaleMax) * 100;
               const hBest = (b.best / scaleMax) * 100;
               const hWorst = (b.worst / scaleMax) * 100;
               const empty = b.best === 0 && b.likely === 0 && b.worst === 0;
@@ -151,7 +211,7 @@ export default function WeeklyChart({
               key={i}
               type="button"
               onClick={() => setSelectedIdx(selectedIdx === i ? null : i)}
-              className={`group relative flex h-full flex-1 flex-col items-center cursor-pointer focus:outline-none ${selectedIdx === i ? "ring-2 ring-indigo-400 rounded-md" : ""}`}
+              className={`group relative flex h-full flex-1 flex-col items-center cursor-pointer focus:outline-none ${selectedIdx === i ? "ring-2 ring-slate-500 rounded-md" : ""}`}
             >
                   <div className="relative h-full w-full">
                     {empty ? (
@@ -162,7 +222,7 @@ export default function WeeklyChart({
                       <>
                         {showRange && (
                           <div
-                            className="absolute inset-x-2 rounded-md bg-indigo-100/80"
+                            className="absolute inset-x-2 rounded-md bg-slate-200/60"
                             style={{
                               bottom: hWorst + "%",
                               height: Math.max(hBest - hWorst, 0) + "%",
@@ -182,14 +242,14 @@ export default function WeeklyChart({
                           />
                         )}
                         <div
-                          className="absolute inset-x-3 bottom-0 rounded-t-md bg-gradient-to-t from-indigo-500 to-indigo-400 ring-1 ring-inset ring-indigo-600/30 transition-colors group-hover:from-indigo-600 group-hover:to-indigo-500"
-                          style={{ height: hLikely + "%" }}
+                          className={`absolute inset-x-3 bottom-0 rounded-t-md bg-gradient-to-t ring-1 ring-inset transition-colors ${({best: "from-emerald-600 to-emerald-500 ring-emerald-700/30 group-hover:from-emerald-700 group-hover:to-emerald-600", likely: "from-sky-600 to-sky-500 ring-sky-700/30 group-hover:from-sky-700 group-hover:to-sky-600", worst: "from-amber-600 to-amber-500 ring-amber-700/30 group-hover:from-amber-700 group-hover:to-amber-600"} as const)[scenario]}`}
+                          style={{ height: hSel + "%" }}
                         />
                         <div
-                          className="absolute inset-x-0 text-center text-[10px] font-medium text-indigo-700"
-                          style={{ bottom: "calc(" + hLikely + "% + 4px)" }}
+                          className="absolute inset-x-0 text-center text-[10px] font-medium text-slate-900"
+                          style={{ bottom: "calc(" + hSel + "% + 4px)" }}
                         >
-                          {fmtCompact(b.likely)}
+                          {fmtCompact(b[scenario])}
                         </div>
                       </>
                     )}
@@ -229,7 +289,7 @@ export default function WeeklyChart({
             </div>
             <div className="flex items-center gap-4 text-xs">
               <span className="text-emerald-700">Best <span className="font-semibold">{fmt(selectedBucket.best)}</span></span>
-              <span className="text-indigo-700">Likely <span className="font-semibold">{fmt(selectedBucket.likely)}</span></span>
+              <span className="text-slate-900">Likely <span className="font-semibold">{fmt(selectedBucket.likely)}</span></span>
               <span className="text-rose-700">Worst <span className="font-semibold">{fmt(selectedBucket.worst)}</span></span>
               <button type="button" onClick={() => setSelectedIdx(null)} className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-slate-600 hover:bg-slate-100">Close</button>
             </div>
@@ -242,6 +302,7 @@ export default function WeeklyChart({
                 <thead>
                   <tr className="text-[11px] uppercase tracking-wide text-slate-500">
                     <th className="py-2 pr-3 font-medium">Customer</th>
+                    <th className="py-2 pr-3 font-medium">Entity</th>
                     <th className="py-2 pr-3 font-medium">Invoice</th>
                     <th className="py-2 pr-3 font-medium">Status</th>
                     <th className="py-2 pr-3 text-right font-medium">Amount</th>
@@ -250,14 +311,25 @@ export default function WeeklyChart({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {[...selectedBucket.invoices].sort((a, b) => b.amount * b.weight - a.amount * a.weight).map((inv) => (
-                    <tr key={inv.invoiceId} className="text-slate-700">
+                  {[...selectedBucket.invoices].filter((i) => getInvW(i) > 0).sort((a, b) => b.amount * getInvW(b) - a.amount * getInvW(a)).map((inv) => (
+                    <tr key={inv.invoiceId} className="text-slate-700 align-top">
                       <td className="py-2 pr-3 font-medium text-slate-900">{inv.accountName}</td>
+                      <td className="py-2 pr-3 text-xs text-slate-600">{inv.entityName ?? "—"}</td>
                       <td className="py-2 pr-3 font-mono text-xs text-slate-600">{inv.invoiceId}</td>
                       <td className="py-2 pr-3 text-xs">{inv.status}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{fmt(inv.amount)}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums text-slate-500">{Math.round(inv.weight * 100)}%</td>
-                      <td className="py-2 text-right tabular-nums font-medium text-indigo-700">{fmt(inv.amount * inv.weight)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">
+                        <div>{fmt(inv.amount)}</div>
+                        {inv.amountLocal != null && inv.currency !== "USD" ? (
+                          <div className="text-xs text-slate-500">{inv.currency} {Math.round(inv.amountLocal).toLocaleString()}</div>
+                        ) : null}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums text-slate-500">{Math.round(getInvW(inv) * 100)}%</td>
+                      <td className="py-2 text-right tabular-nums font-medium text-slate-900">
+                        <div>{fmt(inv.amount * getInvW(inv))}</div>
+                        {inv.amountLocal != null && inv.currency !== "USD" ? (
+                          <div className="text-xs text-slate-500">{inv.currency} {Math.round(inv.amountLocal * getInvW(inv)).toLocaleString()}</div>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

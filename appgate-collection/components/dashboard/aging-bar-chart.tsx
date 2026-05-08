@@ -14,6 +14,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/aging";
 import type { AgingBucketRow } from "@/lib/types";
+import { ExportExcelButton } from "@/components/ui/export-excel-button";
 
 function bucketToParam(bucket: string): string {
   if (bucket === "Current") return "current";
@@ -35,7 +36,18 @@ export function AgingBarChart({ rows }: { rows: AgingBucketRow[] }) {
       <CardHeader>
         <CardTitle className="flex items-center justify-between text-base font-semibold text-slate-900">
           <span>AR Aging</span>
-          <span className="text-xs font-normal text-slate-400">Click a bar to drill in</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-normal text-slate-400">Click a bar to drill in</span>
+            <ExportExcelButton
+              filename="ar-aging"
+              sheetName="AR Aging"
+              rows={data}
+              columns={[
+                { header: "Bucket", key: "name", width: 14 },
+                { header: "Amount (USD)", key: "amount", numFmt: "$#,##0", width: 18 },
+              ]}
+            />
+          </div>
         </CardTitle>
       </CardHeader>
       <CardContent style={{ height: 240 }}>

@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "@/components/ui/table";
 import { useSortableRows, SortHeader, type SortableColumn } from "@/components/ui/sortable";
+import { ExportExcelButton } from "@/components/ui/export-excel-button";
 
 export type DisputeRow = {
   id: string;
@@ -17,14 +18,17 @@ export type DisputeRow = {
   amount: number;
   status: "Open" | "Investigating" | "Awaiting Customer" | "Resolved" | "Rejected";
   ageDays: number;
+  entityName: string | null;
+  currency: string;
 };
 
 const STATUS_RANK: Record<DisputeRow["status"], number> = { Open: 0, Investigating: 1, "Awaiting Customer": 2, Resolved: 3, Rejected: 4 };
 
-type Key = "accountName" | "reason" | "owner" | "target" | "amount" | "status" | "age";
+type Key = "accountName" | "entityName" | "reason" | "owner" | "target" | "amount" | "status" | "age";
 
 const columns: SortableColumn<DisputeRow, Key>[] = [
   { key: "accountName", defaultDir: "asc", getValue: (r) => r.accountName.toLowerCase() },
+  { key: "entityName", defaultDir: "asc", getValue: (r) => (r.entityName ?? "\uffff").toLowerCase() },
   { key: "reason", defaultDir: "asc", getValue: (r) => r.reason.toLowerCase() },
   { key: "owner", defaultDir: "asc", getValue: (r) => r.owner.toLowerCase() },
   { key: "target", defaultDir: "asc", getValue: (r) => r.targetSort },
@@ -39,11 +43,26 @@ export function DisputesTable({ rows }: { rows: DisputeRow[] }) {
   const { sorted, sortKey, sortDir, toggleSort } = useSortableRows(rows, columns, "age", "desc");
   return (
     <Card>
+      <div className="flex items-center justify-between px-4 py-2 border-b border-slate-100">
+        <span className="text-xs uppercase tracking-wide text-slate-500">{sorted.length} dispute(s)</span>
+        <ExportExcelButton filename="disputes" sheetName="Disputes" rows={sorted} columns={[
+          { header: "Account", key: "accountName", width: 28 },
+          { header: "Entity", key: "entityName", width: 24 },
+          { header: "Reason", key: "reason", width: 28 },
+          { header: "Owner", key: "owner", width: 24 },
+          { header: "Target", key: "targetIso", width: 14 },
+          { header: "Disputed (USD)", key: "amount", numFmt: "$#,##0", width: 16 },
+          { header: "Currency", key: "currency", width: 10 },
+          { header: "Status", key: "status", width: 18 },
+          { header: "Age (days)", key: "ageDays", width: 12 },
+        ]} />
+      </div>
       <CardContent className="p-0">
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead><SortHeader label="Account" sortKey="accountName" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
+              <TableHead><SortHeader label="Entity" sortKey="entityName" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
               <TableHead><SortHeader label="Reason" sortKey="reason" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
               <TableHead><SortHeader label="Owner" sortKey="owner" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
               <TableHead><SortHeader label="Target" sortKey="target" activeKey={sortKey} dir={sortDir} onToggle={toggleSort} /></TableHead>
@@ -56,6 +75,7 @@ export function DisputesTable({ rows }: { rows: DisputeRow[] }) {
             {sorted.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="font-medium"><Link href={`/accounts/${r.accountId}`} className="text-slate-900 hover:text-sky-700 hover:underline">{r.accountName}</Link></TableCell>
+                <TableCell className="text-slate-700">{r.entityName ?? <span className="italic text-slate-400">—</span>}</TableCell>
                 <TableCell className="text-slate-700">{r.reason}</TableCell>
                 <TableCell className="text-slate-700">{r.owner}</TableCell>
                 <TableCell className="text-slate-700">{r.targetIso}</TableCell>

@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 const SAMPLE: Omit<DisputeRow, "accountId" | "accountName">[] = [
   { id: "d1", reason: "Pricing discrepancy", owner: "Priya Shah (CS)", targetIso: "2026-05-15", targetSort: 20260515, amount: 47300, status: "Investigating", ageDays: 21 },
-  { id: "d2", reason: "Shipment short / missing", owner: "Maya Fischer (CS)", targetIso: "2026-05-08", targetSort: 20260508, amount: 16100, status: "Awaiting Customer", ageDays: 18 },
   { id: "d3", reason: "Contract / PO mismatch", owner: "Carlos Mendez (Finance)", targetIso: "2026-05-22", targetSort: 20260522, amount: 31200, status: "Open", ageDays: 6 },
   { id: "d4", reason: "Duplicate invoice", owner: "Brooke Patel (Finance)", targetIso: "2026-05-03", targetSort: 20260503, amount: 4850, status: "Resolved", ageDays: 14 },
   { id: "d5", reason: "Product quality", owner: "Tom\u00e1s Rivera (CS)", targetIso: "2026-06-10", targetSort: 20260610, amount: 22400, status: "Investigating", ageDays: 45 },
@@ -15,10 +14,10 @@ const SAMPLE: Omit<DisputeRow, "accountId" | "accountName">[] = [
 ];
 
 export default async function DisputesPage() {
-  const accounts = await prisma.account.findMany({ orderBy: { overdueAr: "desc" }, take: 10 });
+  const accounts = await prisma.account.findMany({ orderBy: { overdueAr: "desc" }, take: 10, include: { billingEntity: true } });
   const rows: DisputeRow[] = SAMPLE.map((d, i) => {
     const a = accounts[i % accounts.length];
-    return { ...d, accountId: a?.id ?? "", accountName: a?.name ?? "Unknown" };
+    return { ...d, accountId: a?.id ?? "", accountName: a?.name ?? "Unknown", entityName: a?.billingEntity?.name ?? null, currency: a?.billingEntity?.baseCurrency ?? "USD" };
   });
   const open = rows.filter((r) => r.status === "Open" || r.status === "Investigating" || r.status === "Awaiting Customer").length;
   const totalDisputed = rows.filter((r) => r.status !== "Resolved" && r.status !== "Rejected").reduce((s, r) => s + r.amount, 0);

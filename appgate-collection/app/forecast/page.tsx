@@ -31,13 +31,53 @@ export default async function ForecastPage() {
       const wB = inv.amount * (inv.weightBest ?? inv.weight);
       const wW = inv.amount * (inv.weightWorst ?? inv.weight);
       const key = inv.accountName;
-      const cur = byCustomer.get(key) ?? { name: inv.accountName, likely: 0, best: 0, worst: 0, accountId: invoices.find((x) => x.accountName === inv.accountName)?.accountId ?? '' };
+      const meta = invoices.find((x) => x.accountName === inv.accountName);
+      const cur = byCustomer.get(key) ?? {
+        name: inv.accountName,
+        likely: 0,
+        best: 0,
+        worst: 0,
+        accountId: meta?.accountId ?? '',
+        entityName: meta?.entityName ?? null,
+        currency: meta?.currency ?? 'USD',
+        sumLocal: 0,
+        sumUsd: 0,
+      };
       cur.likely += wL;
       cur.best += wB;
       cur.worst += wW;
+      if (meta?.amountLocal != null && meta?.amount) {
+        cur.sumLocal += inv.amount * (meta.amountLocal / Math.max(meta.amount, 0.0001));
+        cur.sumUsd += inv.amount;
+      }
       byCustomer.set(key, cur);
     }
   }
+  // Per-month per-entity local-currency aggregation
+  type MEKey = string;
+  const monthEntity = new Map<string, Map<MEKey, { entityName: string; currency: string; sumUsdBest: number; sumUsdLikely: number; sumUsdWorst: number; sumLocalBest: number; sumLocalLikely: number; sumLocalWorst: number }>>();
+  for (const b of buckets) {
+    const monthKey = b.weekStart.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    if (!monthEntity.has(monthKey)) monthEntity.set(monthKey, new Map());
+    const inner = monthEntity.get(monthKey)!;
+    for (const inv of b.invoices) {
+      if (!inv.entityName || !inv.currency) continue;
+      const key = inv.entityName + '|' + inv.currency;
+      const cur = inner.get(key) ?? { entityName: inv.entityName, currency: inv.currency, sumUsdBest: 0, sumUsdLikely: 0, sumUsdWorst: 0, sumLocalBest: 0, sumLocalLikely: 0, sumLocalWorst: 0 };
+      const wBest = inv.weightBest ?? inv.weight;
+      const wWorst = inv.weightWorst ?? inv.weight;
+      cur.sumUsdBest += inv.amount * wBest;
+      cur.sumUsdLikely += inv.amount * inv.weight;
+      cur.sumUsdWorst += inv.amount * wWorst;
+      if (inv.amountLocal != null) {
+        cur.sumLocalBest += inv.amountLocal * wBest;
+        cur.sumLocalLikely += inv.amountLocal * inv.weight;
+        cur.sumLocalWorst += inv.amountLocal * wWorst;
+      }
+      inner.set(key, cur);
+    }
+  }
+
   const topCustomers = Array.from(byCustomer.values()).sort((a, b) => b.likely - a.likely).slice(0, 10);
 
   return (
@@ -89,14 +129,41 @@ export default async function ForecastPage() {
                 </tr>
               </thead>
               <tbody>
-                {monthly.map((m) => (
-                  <tr key={m.month} className="border-t border-slate-100">
-                    <td className="py-2 font-medium"><Link href={`/forecast/month/${m.month.toLowerCase().replace(" ","-")}`} className="text-slate-700 hover:text-sky-700 hover:underline">{m.month}</Link></td>
-                    <td className="py-2 text-right tabular-nums text-emerald-700">{fmt(m.best)}</td>
-                    <td className="py-2 text-right font-semibold tabular-nums text-slate-900">{fmt(m.likely)}</td>
-                    <td className="py-2 text-right tabular-nums text-rose-700">{fmt(m.worst)}</td>
-                  </tr>
+                {monthly.map((m) => {
+            const ent = monthEntity.get(m.month);
+            const subs = ent ? Array.from(ent.values()).filter((e) => e.currency !== 'USD' && e.sumLocalLikely > 0).sort((a,b) => b.sumLocalLikely - a.sumLocalLikely) : [];
+            return (
+            <tr key={m.month} className="border-t border-slate-100 align-top">
+              <td className="py-2 font-medium">
+                <Link href={`/forecast/month/${m.month.toLowerCase().replace(" ","-")}`} className="text-slate-700 hover:text-sky-700 hover:underline">{m.month}</Link>
+                {subs.length > 0 ? (
+                  <div className="mt-1 space-y-0.5 text-xs font-normal text-slate-500">
+                    {subs.map((e) => (
+                      <div key={e.entityName + e.currency}>{e.entityName}</div>
+                    ))}
+                  </div>
+                ) : null}
+              </td>
+              <td className="py-2 text-right tabular-nums text-emerald-700">
+                <div>{fmt(m.best)}</div>
+                {subs.map((e) => (
+                  <div key={e.entityName + e.currency} className="text-xs font-normal text-slate-500">{e.currency} {Math.round(e.sumLocalBest).toLocaleString()}</div>
                 ))}
+              </td>
+              <td className="py-2 text-right font-semibold tabular-nums text-slate-900">
+                <div>{fmt(m.likely)}</div>
+                {subs.map((e) => (
+                  <div key={e.entityName + e.currency} className="text-xs font-normal text-slate-500">{e.currency} {Math.round(e.sumLocalLikely).toLocaleString()}</div>
+                ))}
+              </td>
+              <td className="py-2 text-right tabular-nums text-rose-700">
+                <div>{fmt(m.worst)}</div>
+                {subs.map((e) => (
+                  <div key={e.entityName + e.currency} className="text-xs font-normal text-slate-500">{e.currency} {Math.round(e.sumLocalWorst).toLocaleString()}</div>
+                ))}
+              </td>
+            </tr>
+          );})}
               </tbody>
             </table>
           </div>
@@ -108,28 +175,44 @@ export default async function ForecastPage() {
               <thead>
                 <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
                   <th className="pb-2">Customer</th>
+                  <th className="pb-2">Entity</th>
                   <th className="pb-2 text-right">Best</th>
             <th className="pb-2 text-right">Likely</th>
             <th className="pb-2 text-right">Worst</th>
                 </tr>
               </thead>
               <tbody>
-                {topCustomers.map((c) => (
-                  <tr key={c.name} className="border-t border-slate-100">
-                    <td className="py-2 font-medium">
-                {c.accountId ? (
-                  <Link href={`/accounts/${c.accountId}`} className="text-slate-900 hover:text-emerald-700 hover:underline">
-                    {c.name}
-                  </Link>
-                ) : (
-                  <span className="text-slate-700">{c.name}</span>
-                )}
-              </td>
-              <td className="py-2 text-right tabular-nums text-emerald-700">{fmt(c.best)}</td>
-            <td className="py-2 text-right font-semibold tabular-nums text-slate-900">{fmt(c.likely)}</td>
-            <td className="py-2 text-right tabular-nums text-rose-700">{fmt(c.worst)}</td>
-                  </tr>
-                ))}
+                {topCustomers.map((c) => {
+              const localPerUsd = c.sumUsd > 0 ? c.sumLocal / c.sumUsd : 0;
+              const showLocal = localPerUsd > 0 && c.currency && c.currency !== 'USD';
+              const fmtLocal = (usd: number) => `${c.currency} ${Math.round(usd * localPerUsd).toLocaleString()}`;
+              return (
+              <tr key={c.name} className="border-t border-slate-100">
+                <td className="py-2 font-medium">
+                  {c.accountId ? (
+                    <Link href={`/accounts/${c.accountId}`} className="text-slate-900 hover:text-emerald-700 hover:underline">
+                      {c.name}
+                    </Link>
+                  ) : (
+                    <span className="text-slate-700">{c.name}</span>
+                  )}
+                </td>
+                <td className="py-2 text-slate-600">{c.entityName ?? '—'}</td>
+                <td className="py-2 text-right tabular-nums text-emerald-700">
+                  <div>{fmt(c.best)}</div>
+                  {showLocal && <div className="text-[10px] text-emerald-600/70">{fmtLocal(c.best)}</div>}
+                </td>
+                <td className="py-2 text-right font-semibold tabular-nums text-slate-900">
+                  <div>{fmt(c.likely)}</div>
+                  {showLocal && <div className="text-[10px] font-normal text-slate-500">{fmtLocal(c.likely)}</div>}
+                </td>
+                <td className="py-2 text-right tabular-nums text-rose-700">
+                  <div>{fmt(c.worst)}</div>
+                  {showLocal && <div className="text-[10px] text-rose-600/70">{fmtLocal(c.worst)}</div>}
+                </td>
+              </tr>
+              );
+            })}
               </tbody>
             </table>
           </div>

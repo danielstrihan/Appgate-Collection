@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { PageHeader } from "@/components/shell/page-header";
+import { BackLink } from "@/components/ui/back-link";
 import { AccountActionNav } from "@/components/account/account-action-nav";
 import { AccountWorkspace } from "@/components/account/account-workspace";
 import { AccountInvoicesTable, type AccountInvoiceRow } from "@/components/account/account-invoices-table";
@@ -10,6 +11,22 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ContactsCard } from "@/components/account/contacts-card";
 import { EinvoicingCard } from "@/components/account/einvoicing-card";
+function prettyStage(key: string): string {
+  const m: Record<string,string> = {
+    "reminder-1": "Reminder 1",
+    "reminder-2": "Reminder 2",
+    "reminder-3": "Reminder 3",
+    "reminder-4": "Reminder 4",
+    "reminder-5": "Reminder 5",
+    "final-notice": "Final Notice",
+    "formal-escalation": "Formal Escalation",
+    "legal-demand": "Legal Demand",
+    "termination": "Termination",
+    "write-off-review": "Write-Off Review",
+  };
+  return m[key] ?? key;
+}
+
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +38,7 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
   const account = await prisma.account.findUnique({
     where: { id },
     include: {
+      billingEntity: true,
       invoices: { orderBy: { dueDate: "asc" } },
       activities: { orderBy: { createdAt: "desc" }, take: 30 },
       emails: { orderBy: { createdAt: "desc" }, take: 20 },
@@ -46,13 +64,14 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
 
   return (
     <div>
+      <BackLink fallbackHref="/accounts" />
       <PageHeader
         title={account.name}
         subtitle={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>NS ID {account.nsId ?? "—"}</span><span>•</span>
             <span>SF ID {account.sfId ?? "—"}</span><span>•</span>
-            <span>USD · Net 30</span><span>•</span>
+            <span>{account.billingEntity?.code ?? "AP-US"} · {account.billingEntity?.name ?? "Appgate US Inc."} · {account.billingEntity?.baseCurrency ?? "USD"} · Net 30</span><span>•</span>
             <span>Finance: <span className="text-slate-700">{account.financeRep ?? "Unassigned"}</span></span><span>•</span>
             <span>CS: <span className="text-slate-700">{account.csRep ?? "Unassigned"}</span></span>
           </span>
@@ -70,12 +89,36 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
         <div className="space-y-6">
           {/* Action rail */}
           <AccountWorkspace
+            accountId={account.id}
             accountName={account.name}
             accountEmail={account.emails?.[0]?.toAddress ?? "ap@" + account.name.toLowerCase().replace(/[^a-z0-9]+/g, "") + ".com"}
             overdueAr={account.overdueAr}
             oldestDays={oldestDays}
             status={account.status}
-          >
+            invoices={account.invoices.map((i) => ({
+              id: i.id,
+              invoiceNum: i.invoiceNum,
+              amount: i.amount,
+              balance: i.balance,
+              currency: String(i.currency),
+              dueDate: i.dueDate,
+              status: i.status,
+              agingDays: i.agingDays,
+              poNumber: null,
+            }))}
+            contacts={account.contacts.map((c) => ({
+              id: c.id,
+              name: c.name,
+              role: c.role,
+              email: c.email,
+              isPrimary: c.isPrimary,
+            }))}
+            billingEntityName={account.billingEntity?.name ?? null}
+            financeRep={account.financeRep ?? null}
+            csRep={account.csRep ?? null}
+            nsId={account.nsId ?? null}
+            sfId={account.sfId ?? null}
+            >
 
           {/* Invoices */}
           <Card>
@@ -84,6 +127,9 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
               <AccountInvoicesTable rows={(account.invoices ?? []).slice(0, 25).map((inv) => ({
               id: inv.id,
               invoiceNum: inv.invoiceNum,
+            currency: inv.currency,
+            amountLocal: inv.amountLocal,
+            amountUsd: inv.amountUsd,
               dueDate: inv.dueDate.toISOString().slice(0,10),
               amount: inv.amount,
               balance: inv.balance,
@@ -114,12 +160,15 @@ export default async function AccountPage({ params }: { params: Promise<{ id: st
                     <li key={a.id} className="flex gap-3 group">
               <span className="mt-0.5 inline-flex h-6 shrink-0 items-center rounded bg-slate-100 px-2 text-[11px] font-medium text-slate-600">{(a.type || "NOTE").toUpperCase()}</span>
               <div className="flex-1">
-                {a.type?.startsWith("EMAIL") && account.emails?.[0] ? (
-                  <Link href={`/email-log/${account.emails.find((e:any) => Math.abs(new Date(e.createdAt).getTime() - new Date(a.createdAt).getTime()) < 5000)?.id ?? account.emails[0].id}`} className="block hover:bg-slate-50 -mx-2 px-2 py-1 rounded">
-                    <div className="text-slate-900 group-hover:underline">{a.summary}</div>
-                    <div className="text-slate-500 text-xs">{new Date(a.createdAt).toLocaleString()} · <span className="text-sky-600">View email →</span></div>
-                  </Link>
-                ) : (
+                {a.type?.startsWith("EMAIL") && account.emails?.[0] ? ((() => {
+                            const me = account.emails.find((e:any) => Math.abs(new Date(e.createdAt).getTime() - new Date(a.createdAt).getTime()) < 5000) ?? account.emails[0];
+                            return (
+                              <Link href={`/email-log/${me.id}`} className="block hover:bg-slate-50 -mx-2 px-2 py-1 rounded">
+                                <div className="flex items-center gap-2"><div className="text-slate-900 group-hover:underline">{a.summary}</div>{me.stageKey ? <span className="inline-flex items-center text-[10px] uppercase tracking-wide font-semibold rounded bg-emerald-50 text-emerald-700 px-1.5 py-0.5">{prettyStage(me.stageKey)}</span> : null}</div>
+                                <div className="text-slate-500 text-xs">{new Date(a.createdAt).toLocaleString()} · <span className="text-sky-600">View email →</span></div>
+                              </Link>
+                            );
+                          })() ) : (
                   <>
                     <div className="text-slate-900">{a.summary}</div>
                     <div className="text-slate-500">{new Date(a.createdAt).toLocaleString()}</div>

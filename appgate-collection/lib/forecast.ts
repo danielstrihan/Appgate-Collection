@@ -10,8 +10,11 @@ export type ForecastInvoice = {
   accountId: string;
   accountName: string;
   amount: number;
+  amountLocal: number | null;
+  fxRateToUsd: number | null;
   currency: string;
   dueDate: Date;
+  entityName: string | null;
   status: string; // 'Current' | 'Overdue' | 'Promise to Pay' | 'In Dispute' | 'Legal' | 'On Hold' | etc.
   csRep?: string | null;
   financeRep?: string | null;
@@ -21,12 +24,16 @@ export type ForecastScenario = 'best' | 'likely' | 'worst';
 
 export type WeekBucket = {
   weekStart: Date;
-  weekLabel: string; // e.g. 'W19 • May 5'
+  weekEnd: Date;
+  weekNumber: string;
+  weekStartLabel: string;
+  weekEndLabel: string;
+  weekLabel: string; // e.g. 'W19 • May 4 – May 10'
   monthLabel: string; // e.g. 'May 2026'
   best: number;
   likely: number;
   worst: number;
-  invoices: Array<{ invoiceId: string; accountName: string; amount: number; weight: number; status: string }>;
+  invoices: Array<{ invoiceId: string; accountName: string; entityName: string | null; amount: number; amountLocal: number | null; currency: string; weight: number; weightBest?: number; weightWorst?: number; status: string }>;
 };
 
 /** Behavioural model: how many days late do we expect this status to actually pay? */
@@ -66,9 +73,16 @@ export function buildWeeklyBuckets(today: Date, weeks = 13): WeekBucket[] {
   const buckets: WeekBucket[] = [];
   for (let i = 0; i < weeks; i++) {
     const ws = addDays(start, i * 7);
+    const we = addDays(ws, 6);
+    const startLabel = format(ws, 'MMM d');
+    const endLabel = format(ws, 'MMM') === format(we, 'MMM') ? format(we, 'd') : format(we, 'MMM d');
     buckets.push({
       weekStart: ws,
-      weekLabel: `W${format(ws, 'II')} • ${format(ws, 'MMM d')}`,
+      weekEnd: we,
+      weekNumber: format(ws, 'II'),
+      weekStartLabel: startLabel,
+      weekEndLabel: format(we, 'MMM d'),
+      weekLabel: `W${format(ws, 'II')} • ${startLabel} – ${endLabel}`,
       monthLabel: format(ws, 'MMM yyyy'),
       best: 0,
       likely: 0,
@@ -103,9 +117,12 @@ export function forecastInflows(
       invoiceId: inv.id,
       accountName: inv.accountName,
       amount: inv.amount,
+      entityName: inv.entityName ?? null,
+      amountLocal: inv.amountLocal ?? null,
+      currency: inv.currency,
       weight: w.likely,
-          weightBest: w.best,
-          weightWorst: w.worst,
+      weightBest: w.best,
+      weightWorst: w.worst,
       status: inv.status,
     });
   }

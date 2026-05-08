@@ -17,6 +17,8 @@ const AGING_LABELS: Record<string, string> = {
   "31-60": "31\u201360 days overdue",
   "61-90": "61\u201390 days overdue",
   "90plus": "90+ days overdue",
+  "overdue": "All overdue",
+  "31plus": "31+ days overdue",
 };
 
 function matchesAging(bucket: string, oldestDays: number, hasOpen: boolean): boolean {
@@ -26,6 +28,8 @@ function matchesAging(bucket: string, oldestDays: number, hasOpen: boolean): boo
   if (bucket === "31-60") return oldestDays >= 31 && oldestDays <= 60;
   if (bucket === "61-90") return oldestDays >= 61 && oldestDays <= 90;
   if (bucket === "90plus") return oldestDays > 90;
+  if (bucket === "overdue") return oldestDays >= 1;
+  if (bucket === "31plus") return oldestDays >= 31;
   return true;
 }
 
@@ -37,7 +41,8 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
         where: { status: { not: "Paid" } },
         orderBy: { dueDate: "asc" },
       },
-      _count: { select: { contacts: true } },
+      contacts: { orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }] },
+      billingEntity: true,
     },
     orderBy: { name: "asc" },
   });
@@ -58,7 +63,24 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
       csRep: a.csRep ?? null,
       salesRep: a.salesRep ?? null,
       einvoicePlatform: a.einvoicePlatform ?? null,
-      contacts: a._count.contacts,
+      contacts: a.contacts.map((c: any) => ({ id: c.id, name: c.name, role: c.role, email: c.email ?? null, phone: c.phone ?? null, isPrimary: c.isPrimary })),
+      entityName: a.billingEntity?.name ?? null,
+      currency: a.billingEntity?.baseCurrency ?? "USD",
+      totalArLocal: (() => {
+        const cur = a.billingEntity?.baseCurrency;
+        if (!cur || cur === "USD") return null;
+        const sum = a.invoices.reduce((s, inv: any) => s + (inv.amountLocal ?? 0), 0);
+        return sum > 0 ? sum : null;
+      })(),
+      overdueArLocal: (() => {
+        const cur = a.billingEntity?.baseCurrency;
+        if (!cur || cur === "USD") return null;
+        // overdueAr is USD; approximate local via avg fx of overdue invoices
+        const overdueInvs = a.invoices.filter((inv: any) => inv.balance > 0 && new Date(inv.dueDate) < new Date());
+        if (overdueInvs.length === 0) return null;
+        const sumLocal = overdueInvs.reduce((s, inv: any) => s + ((inv.amountLocal ?? 0) * (inv.balance / (inv.amount || 1))), 0);
+        return sumLocal > 0 ? sumLocal : null;
+      })(),
     };
   });
 
@@ -110,7 +132,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
             </Link>
           </div>
         )}
-        <AllAccountsTable rows={rows} />
+        <AllAccountsTable rows={rows} summary={{ totalCustomers: rows.length, openBalances: overdueCount, totalOverdue }} />
       </div>
     </div>
   );

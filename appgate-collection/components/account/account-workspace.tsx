@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Mail,
   Calendar,
@@ -15,6 +15,18 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  defaultSubject,
+  renderTemplate,
+  resolveStage,
+  type InvoiceRow,
+  type RenderContext,
+  type TemplateOptionKey,
+} from "@/lib/reminder-templates";
+import { sendReminderAction } from "@/app/actions/reminder";
+import { DUNNING_STAGES, suggestStage } from "@/lib/dunning";
+import { FINANCE_USERS, emailForFinanceRep } from "@/lib/finance-team";
+import { DunningStepper } from "@/components/account/dunning-stepper";
 
 type TabKey =
   | "overview"
@@ -35,19 +47,55 @@ const TABS: { key: TabKey; label: string; icon: typeof Mail }[] = [
   { key: "pause", label: "Pause dunning", icon: Pause },
 ];
 
+export type AccountWorkspaceInvoice = {
+  id: string;
+  invoiceNum: string;
+  amount: number;
+  balance: number;
+  currency: string;
+  dueDate: Date | string;
+  status: string;
+  agingDays: number;
+  poNumber?: string | null;
+};
+
+export type AccountWorkspaceContact = {
+  id: string;
+  name: string;
+  role: string;
+  email?: string | null;
+  isPrimary: boolean;
+};
+
 export function AccountWorkspace({
+  accountId,
   accountName,
   accountEmail,
   overdueAr,
   oldestDays,
   status,
+  invoices = [],
+  contacts = [],
+  billingEntityName,
+  financeRep,
+  csRep,
+  nsId,
+  sfId,
   children,
 }: {
+  accountId: string;
   accountName: string;
   accountEmail: string;
   overdueAr: number;
   oldestDays: number;
   status: string;
+  invoices?: AccountWorkspaceInvoice[];
+  contacts?: AccountWorkspaceContact[];
+  billingEntityName?: string | null;
+  financeRep?: string | null;
+  csRep?: string | null;
+  nsId?: string | null;
+  sfId?: string | null;
   children: ReactNode;
 }) {
   const [active, setActive] = useState<TabKey>("overview");
@@ -82,7 +130,21 @@ export function AccountWorkspace({
 
       {active === "overview" && children}
       {active === "reminder" && (
-        <ReminderPanel accountName={accountName} accountEmail={accountEmail} overdueAr={overdueAr} oldestDays={oldestDays} status={status} />
+        <ReminderPanel
+            accountId={accountId}
+            accountName={accountName}
+            accountEmail={accountEmail}
+            overdueAr={overdueAr}
+            oldestDays={oldestDays}
+            status={status}
+            invoices={invoices}
+            contacts={contacts}
+            billingEntityName={billingEntityName}
+            financeRep={financeRep}
+            csRep={csRep}
+            nsId={nsId}
+            sfId={sfId}
+          />
       )}
       {active === "promise" && <PromisePanel overdueAr={overdueAr} />}
       {active === "dispute" && <DisputePanel />}
@@ -105,57 +167,298 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 const inputCls =
   "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200";
 
-function ReminderPanel({ accountName, accountEmail, overdueAr, oldestDays, status }: { accountName: string; accountEmail: string; overdueAr: number; oldestDays: number; status: string }) {
-  const stage = oldestDays <= 0 ? "Pre-due" : oldestDays <= 14 ? "Stage 1 \u2014 Friendly" : oldestDays <= 30 ? "Stage 2 \u2014 Reminder" : oldestDays <= 60 ? "Stage 3 \u2014 Past Due" : oldestDays <= 90 ? "Stage 4 \u2014 Final Notice" : "Stage 5 \u2014 Demand";
-  const [subject, setSubject] = useState(`Reminder: outstanding balance for ${accountName}`);
-  const [body, setBody] = useState(
-    `Hi team,\n\nThis is a friendly reminder that ${accountName} currently has $${overdueAr.toLocaleString()} past due (oldest invoice ${oldestDays} days overdue).\n\nPlease let us know expected payment timing or reach out with any questions.\n\nThank you,\nAppgate Collections`,
+function ReminderPanel({
+  accountId,
+  accountName,
+  accountEmail,
+  overdueAr,
+  oldestDays,
+  status,
+  invoices,
+  contacts,
+  billingEntityName,
+  financeRep,
+  csRep,
+  nsId,
+  sfId,
+}: {
+  accountId: string;
+  accountName: string;
+  accountEmail: string;
+  overdueAr: number;
+  oldestDays: number;
+  status: string;
+  invoices: AccountWorkspaceInvoice[];
+  contacts: AccountWorkspaceContact[];
+  billingEntityName?: string | null;
+  financeRep?: string | null;
+  csRep?: string | null;
+  nsId?: string | null;
+  sfId?: string | null;
+}) {
+  const [option, setOption] = useState<TemplateOptionKey>("stage-auto");
+  const [toAddress, setToAddress] = useState<string>(accountEmail);
+  const stage = useMemo(() => resolveStage(option, oldestDays), [option, oldestDays]);
+  const isInternal = stage.key === "write-off-review";
+  // Auto-fill the TO field when switching to/from internal mode.
+  useEffect(() => {
+    if (isInternal) {
+      const repEmail = emailForFinanceRep(financeRep ?? null);
+      setToAddress(repEmail ?? FINANCE_USERS[0].email);
+    } else {
+      setToAddress(accountEmail);
+    }
+    // We intentionally do NOT depend on accountEmail/financeRep so manual
+    // edits stick when staying in the same mode.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isInternal]);
+
+  const overdueInvoices = useMemo(
+    () =>
+      invoices.filter(
+        (i) => i.status === "Open" || i.status === "Overdue" || i.balance > 0
+      ),
+    [invoices]
   );
+
+  const primaryContact = useMemo(
+    () => contacts.find((c) => c.isPrimary) ?? contacts[0] ?? null,
+    [contacts]
+  );
+
+  const ctx = useMemo<RenderContext>(() => {
+    const rows: InvoiceRow[] = overdueInvoices.map((i) => {
+      const due = i.dueDate instanceof Date ? i.dueDate : new Date(i.dueDate);
+      const days = Math.max(
+        0,
+        Math.floor((Date.now() - due.getTime()) / 86_400_000)
+      );
+      return {
+        invoiceNumber: i.invoiceNum,
+        poNumber: i.poNumber ?? null,
+        amount: `${i.currency} ${i.balance.toLocaleString()}`,
+        dueDate: due.toISOString().slice(0, 10),
+        daysOverdue: days,
+        balance: `${i.currency} ${i.balance.toLocaleString()}`,
+      };
+    });
+    const fallback: InvoiceRow = {
+      invoiceNumber: "",
+      poNumber: null,
+      amount: "",
+      dueDate: "",
+      daysOverdue: 0,
+      balance: "",
+    };
+    const oldest: InvoiceRow = rows.reduce<InvoiceRow>(
+      (acc, r) => ((r.daysOverdue ?? 0) > (acc.daysOverdue ?? 0) ? r : acc),
+      rows[0] ?? fallback
+    );
+    return {
+      accountName,
+      contactName: primaryContact?.name ?? null,
+      contactEmail: primaryContact?.email ?? null,
+      financeRep: financeRep ?? null,
+      csRep: csRep ?? null,
+      nsId: nsId ?? null,
+      sfId: sfId ?? null,
+      paymentTerms: "Net 30",
+      totalPastDue: `$${overdueAr.toLocaleString()}`,
+      oldestDaysOverdue: oldestDays,
+      oldestInvoiceNumber: oldest.invoiceNumber || null,
+      oldestPoNumber: oldest.poNumber ?? null,
+      oldestDueDate: oldest.dueDate || null,
+      invoiceCount: rows.length,
+      invoices: rows,
+      companyName: billingEntityName ?? "Appgate Collections",
+    };
+  }, [
+    accountName,
+    primaryContact,
+    financeRep,
+    csRep,
+    nsId,
+    sfId,
+    overdueAr,
+    oldestDays,
+    overdueInvoices,
+    billingEntityName,
+  ]);
+
+  const [subject, setSubject] = useState<string>(() => defaultSubject(stage, accountName));
+  const [body, setBody] = useState<string>(() => renderTemplate(stage.template, ctx));
   const [sent, setSent] = useState(false);
+  const [touched, setTouched] = useState(false);
+
+  // Re-render subject/body when option (template) changes — unless user manually edited.
+  useEffect(() => {
+    if (touched) return;
+    setSubject(defaultSubject(stage, accountName));
+    setBody(renderTemplate(stage.template, ctx));
+  }, [stage, accountName, ctx, touched]);
+
+  // Attachment state — default all overdue invoices selected
+  const [attachIds, setAttachIds] = useState<Set<string>>(
+    () => new Set(overdueInvoices.map((i) => i.id))
+  );
+  const toggleAttach = (id: string) => {
+    setAttachIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const attachInvoiceNos = overdueInvoices
+    .filter((i) => attachIds.has(i.id))
+    .map((i) => i.invoiceNum)
+    .join(", ");
 
   return (
     <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-base">Send reminder</CardTitle>
-          <Badge variant="info">{stage}</Badge>
-        </div>
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle className="text-base">Send reminder</CardTitle>
+        <Badge variant="info">{stage.label}</Badge>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent>
         {sent ? (
           <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-            <Check className="h-4 w-4" /> Reminder sent (logged in Activity).
+            <Check className="h-4 w-4" /> Reminder sent and logged.
           </div>
-        ) : null}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <Field label="To">
-            <input className={inputCls} defaultValue={accountEmail} />
-          </Field>
-          <Field label="Template">
-            <select className={inputCls} defaultValue="stage-auto">
-              <option value="stage-auto">Auto ({stage})</option>
-              <option value="friendly">Friendly check-in</option>
-              <option value="reminder">Standard reminder</option>
-              <option value="final">Final notice</option>
-              <option value="demand">Demand letter</option>
-            </select>
-          </Field>
-        </div>
-        <Field label="Subject">
-          <input className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} />
-        </Field>
-        <Field label="Message">
-          <textarea className={`${inputCls} h-40 resize-none`} value={body} onChange={(e) => setBody(e.target.value)} />
-        </Field>
-        <div className="flex items-center justify-between text-xs text-slate-500">
-          <span>Status: <span className="font-medium text-slate-700">{status}</span></span>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setSent(false)}>Reset</Button>
-            <Button size="sm" onClick={() => setSent(true)}>
-              <Send className="h-3.5 w-3.5" /> Send reminder
-            </Button>
-          </div>
-        </div>
+        ) : (
+          <form action={sendReminderAction} className="space-y-3">
+            <DunningStepper
+              current={suggestStage(oldestDays)}
+              oldestDays={oldestDays}
+              selectedKey={option}
+              onPickStage={(stageKey) => setOption(stageKey as TemplateOptionKey)}
+            />
+            <input type="hidden" name="accountId" value={accountId} />
+            <input type="hidden" name="stage" value={stage.label} />
+            <input type="hidden" name="templateKey" value={stage.key} />
+            <input type="hidden" name="invoiceNos" value={attachInvoiceNos} />
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              <Field label={isInternal ? "To (internal)" : "To"}>
+                {isInternal ? (
+                  <select
+                    className={inputCls}
+                    name="sentTo"
+                    value={toAddress}
+                    onChange={(e) => setToAddress(e.target.value)}
+                  >
+                    {FINANCE_USERS.map((u) => (
+                      <option key={u.email} value={u.email}>
+                        {u.name} — {u.email}{u.role ? ` · ${u.role}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    className={inputCls}
+                    name="sentTo"
+                    value={toAddress}
+                    onChange={(e) => setToAddress(e.target.value)}
+                  />
+                )}
+                {isInternal && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    Internal finance communication — not sent to the customer.
+                  </p>
+                )}
+              </Field>
+              <Field label="Template">
+                <select
+                  className={inputCls}
+                  value={option}
+                  onChange={(e) => {
+                    setOption(e.target.value as TemplateOptionKey);
+                    setTouched(false);
+                  }}
+                >
+                  <option value="stage-auto">Auto ({stage.label})</option>
+                  {/* Standard reminder is always available regardless of current stage. */}
+                  <option value="reminder">Standard reminder</option>
+                  {/* Show every stage strictly later than the current one, in order. */}
+                  {DUNNING_STAGES.filter((dst) => dst.order > stage.order).map((dst) => (
+                    <option key={dst.key} value={dst.key}>
+                      {dst.label}{dst.key === "write-off-review" ? " (internal)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <Field label="Subject">
+              <input
+                className={inputCls}
+                name="subject"
+                value={subject}
+                onChange={(e) => {
+                  setSubject(e.target.value);
+                  setTouched(true);
+                }}
+              />
+            </Field>
+            <Field label="Message">
+              <textarea
+                className={`${inputCls} h-56 resize-none font-mono text-xs`}
+                name="body"
+                value={body}
+                onChange={(e) => {
+                  setBody(e.target.value);
+                  setTouched(true);
+                }}
+              />
+            </Field>
+            {overdueInvoices.length > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-600">
+                  <FileText className="h-3.5 w-3.5" /> Attach invoices ({attachIds.size}/{overdueInvoices.length})
+                </div>
+                <ul className="space-y-1.5">
+                  {overdueInvoices.map((i) => (
+                    <li key={i.id} className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={attachIds.has(i.id)}
+                        onChange={() => toggleAttach(i.id)}
+                        className="h-4 w-4 rounded border-slate-300"
+                      />
+                      <span className="font-medium text-slate-800">{i.invoiceNum}</span>
+                      <span className="text-slate-500">— {i.currency} {i.balance.toLocaleString()}</span>
+                      <span className="ml-auto text-xs text-slate-400">[demo PDF]</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs italic text-slate-500">
+                  Once NetSuite is connected, the actual invoice and credit-memo PDFs from NetSuite will be attached instead of the demo files.
+                </p>
+              </div>
+            )}
+            <div className="flex items-center justify-between text-xs text-slate-500">
+              <span>
+                Status:{" "}
+                <span className="font-medium text-slate-700">{status}</span>
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setOption("stage-auto");
+                    setTouched(false);
+                  }}
+                >
+                  Reset
+                </Button>
+                <Button type="submit" size="sm" onClick={() => setSent(true)}>
+                  <Send className="h-3.5 w-3.5" /> Send reminder
+                </Button>
+              </div>
+            </div>
+          </form>
+        )}
       </CardContent>
     </Card>
   );
@@ -218,7 +521,6 @@ function DisputePanel() {
             <select className={inputCls} defaultValue="pricing">
               <option value="pricing">Pricing discrepancy</option>
               <option value="quality">Product quality</option>
-              <option value="shipment">Shipment short / missing</option>
               <option value="contract">Contract / PO mismatch</option>
               <option value="duplicate">Duplicate invoice</option>
               <option value="other">Other</option>
@@ -229,7 +531,7 @@ function DisputePanel() {
               <option value="cs">CS team</option>
               <option value="sales">Sales team</option>
               <option value="finance">Finance</option>
-              <option value="ops">Operations</option>
+              <option value="legal">Legal</option>
             </select>
           </Field>
           <Field label="Target resolution">

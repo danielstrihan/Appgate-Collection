@@ -29,7 +29,10 @@ export interface KpiSummary {
 export interface TopOverdueAccountRow {
   id: string;
   name: string;
+  entityName: string | null;
+  currency: string;
   overdueAr: number;
+  overdueArLocal: number | null;
   totalAr: number;
   status: AccountStatus;
   priority: Priority;

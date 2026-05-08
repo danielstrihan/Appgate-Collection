@@ -14,10 +14,10 @@ const SAMPLE: Omit<EscalationRow, "accountId" | "accountName">[] = [
 ];
 
 export default async function EscalationsPage() {
-  const accounts = await prisma.account.findMany({ orderBy: { overdueAr: "desc" }, take: 10 });
+  const accounts = await prisma.account.findMany({ orderBy: { overdueAr: "desc" }, take: 10, include: { billingEntity: true } });
   const rows: EscalationRow[] = SAMPLE.map((e, i) => {
     const a = accounts[i % accounts.length];
-    return { ...e, accountId: a?.id ?? "", accountName: a?.name ?? "Unknown" };
+    return { ...e, accountId: a?.id ?? "", accountName: a?.name ?? "Unknown", entityName: a?.billingEntity?.name ?? null };
   });
   const open = rows.filter((r) => r.status !== "Resolved").length;
   const critical = rows.filter((r) => r.severity === "Critical" && r.status !== "Resolved").length;

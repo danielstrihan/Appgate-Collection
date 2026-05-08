@@ -76,9 +76,10 @@ export async function getTopOverdueAccounts(limit = 10): Promise<TopOverdueAccou
     orderBy: { overdueAr: "desc" },
     take: limit,
     include: {
+      billingEntity: true,
       invoices: {
         where: { status: { not: "Paid" } },
-        select: { dueDate: true },
+        select: { dueDate: true, status: true, amount: true, balance: true, amountLocal: true, currency: true },
       },
     },
   });
@@ -88,10 +89,27 @@ export async function getTopOverdueAccounts(limit = 10): Promise<TopOverdueAccou
       const d = daysOverdue(inv.dueDate);
       return d > max ? d : max;
     }, 0);
+    const currency = a.billingEntity?.baseCurrency ?? "USD";
+    const overdueArLocal = currency === "USD"
+      ? null
+      : a.invoices.reduce((sum, inv) => {
+          if (inv.status === "Paid") return sum;
+          const due = inv.dueDate ? new Date(inv.dueDate) : null;
+          const isOverdue = due ? due.getTime() < Date.now() : false;
+          if (!isOverdue) return sum;
+          const amt = Number(inv.amount ?? 0);
+          const bal = Number(inv.balance ?? 0);
+          const amtLocal = Number(inv.amountLocal ?? 0);
+          if (amt <= 0) return sum + amtLocal;
+          return sum + amtLocal * (bal / amt);
+        }, 0);
     return {
       id: a.id,
       name: a.name,
+      entityName: a.billingEntity?.name ?? null,
+      currency,
       overdueAr: a.overdueAr,
+      overdueArLocal,
       totalAr: a.totalAr,
       status: a.status as AccountStatus,
       priority: a.priority as Priority,
